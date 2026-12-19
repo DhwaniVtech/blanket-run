@@ -1,0 +1,6 @@
+{
+  "httpMethod": "GET",
+  "pathParameters": {
+    "deliveryReference": "DEL-2026-D929AF93"
+  }
+}

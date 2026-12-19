@@ -1,0 +1,1 @@
+{"statusCode":200,"headers":{"Content-Type":"application/json"},"body":"{\"message\":\"Inventory retrieved successfully.\",\"inventory\":{\"bundleCount\":0,\"totalAvailable\":0,\"totalReserved\":0,\"totalDelivered\":0,\"bundles\":[]}}"}

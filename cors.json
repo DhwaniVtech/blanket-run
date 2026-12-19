@@ -1,0 +1,8 @@
+{
+  "AllowOrigins": [
+    "http://localhost:5173",
+    "https://main.d1zmzgnxh8byn1.amplifyapp.com"
+  ],
+  "AllowMethods": ["GET", "OPTIONS"],
+  "AllowHeaders": ["content-type"]
+}
