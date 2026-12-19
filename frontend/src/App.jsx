@@ -55,6 +55,26 @@ function App() {
   const [rerouteQuantity, setRerouteQuantity] = useState("4");
   const [rerouteLoading, setRerouteLoading] = useState(false);
 
+  const emptyDonationForm = {
+    organizationName: "",
+    organizationType: "NGO",
+    administratorName: "",
+    designation: "",
+    contactNumber: "",
+    email: "",
+    address: "",
+    estimatedQuantity: "",
+    blanketCondition: "GENTLY_USED",
+    preferredPickupDate: "",
+    additionalInformation: "",
+  };
+
+  const [donationForm, setDonationForm] = useState(emptyDonationForm);
+  const [donationLoading, setDonationLoading] = useState(false);
+  const [donationError, setDonationError] = useState("");
+  const [donationSuccess, setDonationSuccess] = useState("");
+
+
   const loadInventory = useCallback(async () => {
     try {
       setInventoryError("");
@@ -202,6 +222,45 @@ function App() {
     }
   }
 
+  function handleDonationChange(event) {
+    const { name, value } = event.target;
+    setDonationForm((current) => ({ ...current, [name]: value }));
+  }
+
+  async function handleDonationSubmit(event) {
+    event.preventDefault();
+    setDonationLoading(true);
+    setDonationError("");
+    setDonationSuccess("");
+
+    const payload = {
+      ...donationForm,
+      estimatedQuantity: Number(donationForm.estimatedQuantity),
+    };
+
+    if (!payload.preferredPickupDate) delete payload.preferredPickupDate;
+    if (!payload.additionalInformation.trim()) {
+      delete payload.additionalInformation;
+    }
+
+    try {
+      const result = await fetchJson(`${API_BASE_URL}/donations`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+
+      setDonationSuccess(
+        result.message || "Your donation offer has been submitted successfully."
+      );
+      setDonationForm({ ...emptyDonationForm });
+    } catch (error) {
+      setDonationError(error.message || "Unable to submit your donation offer.");
+    } finally {
+      setDonationLoading(false);
+    }
+  }
+
   const stats = [
     {
       label: "Available blankets",
@@ -265,11 +324,11 @@ function App() {
         <nav className="main-nav" aria-label="Main navigation">
           <a href="#transparency">Transparency</a>
           <a href="#challenge">Challenge Demo</a>
-          <a href="#tracking">Track delivery</a>
+          <a href="#donate">Offer blankets</a>
         </nav>
 
-        <a className="header-cta" href="#tracking">
-          Track a delivery <span aria-hidden="true">↗</span>
+        <a className="header-cta" href="#donate">
+          Offer blankets <span aria-hidden="true">↗</span>
         </a>
       </header>
 
@@ -294,11 +353,11 @@ function App() {
             </p>
 
             <div className="hero-actions">
-              <a className="primary-button" href="#transparency">
-                Explore transparency <span aria-hidden="true">→</span>
+              <a className="primary-button" href="#donate">
+                Offer blankets <span aria-hidden="true">→</span>
               </a>
-              <a className="secondary-button" href="#tracking">
-                Track a delivery
+              <a className="secondary-button" href="#transparency">
+                Explore transparency
               </a>
             </div>
 
@@ -391,7 +450,101 @@ function App() {
           </div>
         </section>
 
-        <section className="transparency-section" id="transparency">
+        <section className="donation-section" id="donate">
+  <div className="donation-intro">
+    <p className="eyebrow">PASS WARMTH FORWARD</p>
+    <h2>Every blanket can make a difference.</h2>
+    <p>Have blankets to share? Tell us a little about your donation. Our team will review your offer and coordinate the next steps.</p>
+    <p className="donation-note">Your offer is not an instant pickup confirmation. Our team will contact you after reviewing the details.</p>
+  </div>
+
+  <div className="donation-panel">
+    <div className="donation-panel-heading">
+      <p className="eyebrow">DONATION OFFER</p>
+      <h3>Let's bring warmth together.</h3>
+      <p>Fields marked * are required.</p>
+    </div>
+
+    <form className="donation-form" onSubmit={handleDonationSubmit}>
+      <div className="donation-form-grid">
+        <label className="donation-field">
+          Organization / donor name *
+          <input name="organizationName" value={donationForm.organizationName} onChange={handleDonationChange} required />
+        </label>
+
+        <label className="donation-field">
+          Donor type *
+          <select name="organizationType" value={donationForm.organizationType} onChange={handleDonationChange} required>
+            <option value="RESIDENTIAL_SOCIETY">Residential society</option>
+            <option value="COLONY">Colony / community</option>
+            <option value="NGO">NGO / nonprofit</option>
+            <option value="COMPANY">Company</option>
+            <option value="INDIVIDUAL">Individual</option>
+            <option value="OTHER">Other</option>
+          </select>
+        </label>
+
+        <label className="donation-field">
+          Contact person *
+          <input name="administratorName" value={donationForm.administratorName} onChange={handleDonationChange} required />
+        </label>
+
+        <label className="donation-field">
+          Designation *
+          <input name="designation" value={donationForm.designation} onChange={handleDonationChange} required />
+        </label>
+
+        <label className="donation-field">
+          Phone number *
+          <input type="tel" name="contactNumber" value={donationForm.contactNumber} onChange={handleDonationChange} required />
+        </label>
+
+        <label className="donation-field">
+          Email address *
+          <input type="email" name="email" value={donationForm.email} onChange={handleDonationChange} required />
+        </label>
+
+        <label className="donation-field donation-field-wide">
+          Pickup address *
+          <textarea name="address" rows="3" value={donationForm.address} onChange={handleDonationChange} required />
+        </label>
+
+        <label className="donation-field">
+          Estimated blanket quantity *
+          <input type="number" name="estimatedQuantity" min="1" step="1" value={donationForm.estimatedQuantity} onChange={handleDonationChange} required />
+        </label>
+
+        <label className="donation-field">
+          Blanket condition *
+          <select name="blanketCondition" value={donationForm.blanketCondition} onChange={handleDonationChange} required>
+            <option value="NEW">New</option>
+            <option value="GENTLY_USED">Gently used</option>
+          </select>
+        </label>
+
+        <label className="donation-field">
+          Preferred pickup date
+          <input type="date" name="preferredPickupDate" value={donationForm.preferredPickupDate} onChange={handleDonationChange} />
+        </label>
+
+        <label className="donation-field donation-field-wide">
+          Anything else we should know?
+          <textarea name="additionalInformation" rows="3" value={donationForm.additionalInformation} onChange={handleDonationChange} />
+        </label>
+      </div>
+
+      {donationError && <p className="donation-feedback donation-error" role="alert">{donationError}</p>}
+      {donationSuccess && <p className="donation-feedback donation-success" role="status">{donationSuccess}</p>}
+
+      <button className="donation-submit" type="submit" disabled={donationLoading}>
+        {donationLoading ? "Submitting..." : "Offer blankets ?"}
+      </button>
+      <p className="donation-privacy">Your contact details are used to coordinate this donation offer.</p>
+    </form>
+  </div>
+</section>
+
+<section className="transparency-section" id="transparency">
           <div className="section-heading">
             <div>
               <div className="eyebrow">PUBLIC TRANSPARENCY</div>
