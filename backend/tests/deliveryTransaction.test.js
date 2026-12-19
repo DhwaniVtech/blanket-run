@@ -14,6 +14,7 @@ const baseReservation = {
   requestId: "REQ-TEST-001",
   quantity: 5,
   status: "RESERVED",
+  volunteerId: "VOL-TEST-001",
 };
 
 const baseInput = {
@@ -67,6 +68,10 @@ describe("deliveryTransaction", () => {
       ":expectedVersion": 1,
       ":volunteerId": "VOL-TEST-001",
     });
+
+    expect(reservationUpdate.ConditionExpression).toContain(
+      "#volunteerId = :volunteerId"
+    );
 
     expect(reservationUpdate.UpdateExpression).toContain(
       "pickedUpAt = :timestamp"
@@ -252,6 +257,7 @@ describe("deliveryTransaction", () => {
       entityType: "DELIVERY_IDEMPOTENCY",
       reservationId: "RES-TEST-001",
       nextStatus: "PICKED_UP",
+      volunteerId: "VOL-TEST-001",
       transitionResult: {
         reservation: {
           status: "PICKED_UP",
@@ -324,6 +330,15 @@ describe("deliveryTransaction", () => {
         volunteerId: "",
       })
     ).toThrow("Volunteer identity is required");
+  });
+
+  it("rejects a volunteer who does not own the reservation", () => {
+    expect(() =>
+      buildDeliveryTransaction({
+        ...baseInput,
+        volunteerId: "VOL-OTHER-001",
+      })
+    ).toThrow("Volunteer does not own this reservation");
   });
 
   it("rejects missing idempotency keys", () => {

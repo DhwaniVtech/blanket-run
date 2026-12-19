@@ -3,7 +3,7 @@ import { describe, it, expect, vi } from "vitest";
 
 import reservationRepository from "../src/repositories/reservationRepository.js";
 
-const { createReservation } = reservationRepository;
+const { createReservation, claimReservation } = reservationRepository;
 
 describe("reservationRepository", () => {
   const input = {
@@ -85,6 +85,141 @@ describe("reservationRepository", () => {
         client,
       })
     ).rejects.toThrow("Idempotency key is required");
+
+    expect(client.send).not.toHaveBeenCalled();
+  });
+});
+
+describe("claimReservation", () => {
+  const reservation = {
+    reservationId: "RES-001",
+    bundleId: "BLK-1001",
+    requestId: "REQ-001",
+    quantity: 10,
+    status: "RESERVED",
+    version: 1,
+  };
+
+  const input = {
+    tableName: "BlanketRun",
+    reservationId: "RES-001",
+    volunteerId: "VOL-001",
+    claimedAt: "2026-12-19T10:00:00.000Z",
+  };
+
+  it("claims an available reservation", async () => {
+    const client = {
+      send: vi.fn()
+        .mockResolvedValueOnce({ Item: reservation })
+        .mockResolvedValueOnce({}),
+    };
+
+    const result = await claimReservation({ ...input, client });
+
+    expect(result.duplicate).toBe(false);
+    expect(result.reservation.volunteerId).toBe("VOL-001");
+    expect(result.reservation.version).toBe(2);
+    expect(result.reservation.claimedAt).toBe(input.claimedAt);
+    expect(client.send).toHaveBeenCalledTimes(2);
+
+    const transaction = client.send.mock.calls[1][0].input;
+
+    expect(transaction.TransactItems).toHaveLength(2);
+    expect(
+      transaction.TransactItems[0].Update.ConditionExpression
+    ).toContain("attribute_not_exists(#volunteerId)");
+  });
+
+  it("rejects a reservation that does not exist", async () => {
+    const client = {
+      send: vi.fn().mockResolvedValueOnce({ Item: undefined }),
+    };
+
+    await expect(
+      claimReservation({ ...input, client })
+    ).rejects.toMatchObject({
+      message: "Reservation not found",
+      statusCode: 404,
+    });
+
+    expect(client.send).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects an already claimed reservation", async () => {
+    const client = {
+      send: vi.fn().mockResolvedValueOnce({
+        Item: {
+          ...reservation,
+          volunteerId: "VOL-002",
+        },
+      }),
+    };
+
+    await expect(
+      claimReservation({ ...input, client })
+    ).rejects.toMatchObject({
+      message: "Reservation has already been claimed",
+      statusCode: 409,
+    });
+
+    expect(client.send).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects a reservation that is no longer RESERVED", async () => {
+    const client = {
+      send: vi.fn().mockResolvedValueOnce({
+        Item: {
+          ...reservation,
+          status: "PICKED_UP",
+        },
+      }),
+    };
+
+    await expect(
+      claimReservation({ ...input, client })
+    ).rejects.toMatchObject({
+      message: "Reservation is not available to claim",
+      statusCode: 409,
+    });
+
+    expect(client.send).toHaveBeenCalledTimes(1);
+  });
+
+  it("returns a conflict when another volunteer wins a concurrent claim", async () => {
+    const client = {
+      send: vi.fn()
+        .mockResolvedValueOnce({ Item: reservation })
+        .mockRejectedValueOnce(new Error("Transaction cancelled"))
+        .mockResolvedValueOnce({
+          Item: {
+            ...reservation,
+            volunteerId: "VOL-002",
+          },
+        }),
+    };
+
+    await expect(
+      claimReservation({ ...input, client })
+    ).rejects.toMatchObject({
+      message: "Reservation has already been claimed",
+      statusCode: 409,
+    });
+
+    expect(client.send).toHaveBeenCalledTimes(3);
+  });
+
+  it("rejects a missing volunteer ID", async () => {
+    const client = {
+      send: vi.fn(),
+    };
+
+    await expect(
+      claimReservation({
+        ...input,
+        volunteerId: "",
+        client,
+      })
+    ).rejects.toThrow("Volunteer ID is required");
 
     expect(client.send).not.toHaveBeenCalled();
   });

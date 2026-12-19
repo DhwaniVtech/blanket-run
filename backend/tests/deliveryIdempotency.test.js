@@ -11,6 +11,7 @@ const reservation = {
   quantity: 5,
   status: "RESERVED",
   version: 1,
+  volunteerId: "VOLUNTEER-001",
 };
 
 const pickupResult = {
@@ -104,6 +105,7 @@ describe("delivery idempotency", () => {
         SK: "METADATA",
         entityType: "DELIVERY_IDEMPOTENCY",
         reservationId: "RES-TEST-001",
+        volunteerId: "VOLUNTEER-001",
         nextStatus: "PICKED_UP",
         createdAt: "2026-12-18T12:00:00.000Z",
         transitionResult: {
@@ -143,6 +145,7 @@ describe("delivery idempotency", () => {
         SK: "METADATA",
         entityType: "DELIVERY_IDEMPOTENCY",
         reservationId: "RES-TEST-001",
+        volunteerId: "VOLUNTEER-001",
         nextStatus: "PICKED_UP",
         transitionResult: {
           reservation: pickupResult,

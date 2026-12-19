@@ -14,6 +14,7 @@ const reservation = {
   quantity: 5,
   status: "RESERVED",
   version: 1,
+  volunteerId: "VOL-TEST-001",
 };
 
 const bundle = {
@@ -214,6 +215,126 @@ describe("deliveryRepository", () => {
     expect(publicRecord).not.toHaveProperty("reservationId");
     expect(publicRecord).not.toHaveProperty("requestId");
     expect(publicRecord).not.toHaveProperty("bundleId");
+  });
+
+  it("rejects a volunteer who does not own the reservation", async () => {
+    const client = createMockClient({
+      "RESERVATION#RES-TEST-001": reservation,
+    });
+
+    await expect(
+      updateDeliveryStatus({
+        ...baseInput,
+        volunteerId: "VOL-OTHER-001",
+        client,
+      })
+    ).rejects.toMatchObject({
+      statusCode: 403,
+      message: "Volunteer does not own this reservation",
+    });
+
+    expect(
+      client.send.mock.calls.some(
+        ([command]) => command.constructor.name === "TransactWriteCommand"
+      )
+    ).toBe(false);
+  });
+
+  it("rejects a reservation without an assigned volunteer", async () => {
+    const unassignedReservation = { ...reservation };
+    delete unassignedReservation.volunteerId;
+
+    const client = createMockClient({
+      "RESERVATION#RES-TEST-001": unassignedReservation,
+    });
+
+    await expect(
+      updateDeliveryStatus({
+        ...baseInput,
+        client,
+      })
+    ).rejects.toMatchObject({
+      statusCode: 403,
+      message: "Volunteer does not own this reservation",
+    });
+
+    expect(
+      client.send.mock.calls.some(
+        ([command]) => command.constructor.name === "TransactWriteCommand"
+      )
+    ).toBe(false);
+  });
+
+  it("rejects another volunteer replaying an existing idempotency key", async () => {
+    const previousReservation = {
+      ...reservation,
+      status: "PICKED_UP",
+      version: 2,
+    };
+
+    const client = createMockClient({
+      "DELIVERY_IDEMPOTENCY#DELIVERY-TEST-001": {
+        PK: "DELIVERY_IDEMPOTENCY#DELIVERY-TEST-001",
+        SK: "METADATA",
+        reservationId: "RES-TEST-001",
+        nextStatus: "PICKED_UP",
+        volunteerId: "VOL-TEST-001",
+        transitionResult: {
+          reservation: previousReservation,
+        },
+      },
+    });
+
+    await expect(
+      updateDeliveryStatus({
+        ...baseInput,
+        volunteerId: "VOL-OTHER-001",
+        client,
+      })
+    ).rejects.toMatchObject({
+      statusCode: 403,
+    });
+
+    expect(
+      client.send.mock.calls.some(
+        ([command]) => command.constructor.name === "TransactWriteCommand"
+      )
+    ).toBe(false);
+  });
+
+  it("allows the owning volunteer to replay their own idempotency key", async () => {
+    const previousReservation = {
+      ...reservation,
+      status: "PICKED_UP",
+      version: 2,
+    };
+
+    const client = createMockClient({
+      "DELIVERY_IDEMPOTENCY#DELIVERY-TEST-001": {
+        PK: "DELIVERY_IDEMPOTENCY#DELIVERY-TEST-001",
+        SK: "METADATA",
+        reservationId: "RES-TEST-001",
+        nextStatus: "PICKED_UP",
+        volunteerId: "VOL-TEST-001",
+        transitionResult: {
+          reservation: previousReservation,
+        },
+      },
+    });
+
+    const result = await updateDeliveryStatus({
+      ...baseInput,
+      client,
+    });
+
+    expect(result.duplicate).toBe(true);
+    expect(result.reservation.status).toBe("PICKED_UP");
+
+    expect(
+      client.send.mock.calls.some(
+        ([command]) => command.constructor.name === "TransactWriteCommand"
+      )
+    ).toBe(false);
   });
 
   it("rejects a missing reservation", async () => {

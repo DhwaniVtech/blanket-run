@@ -68,20 +68,48 @@ async function getExistingDelivery(client, tableName, idempotencyKey) {
   };
 }
 
-function resolveDuplicate(existing, reservationId, nextStatus) {
+function resolveDuplicate(
+  existing,
+  reservationId,
+  nextStatus,
+  volunteerId
+) {
+  const record = existing.idempotencyRecord;
+
   if (
-    existing.idempotencyRecord.reservationId !== reservationId ||
-    existing.idempotencyRecord.nextStatus !== nextStatus
+    record.reservationId !== reservationId ||
+    record.nextStatus !== nextStatus
   ) {
     throw new Error(
       "Idempotency key already used for a different delivery transition"
     );
   }
 
+  if (record.volunteerId !== volunteerId) {
+    const error = new Error(
+      "Volunteer is not authorized to access this delivery operation"
+    );
+    error.statusCode = 403;
+    throw error;
+  }
+
   return {
     reservation: existing.reservation,
     duplicate: true,
   };
+}
+
+function assertReservationOwnership(reservation, volunteerId) {
+  if (
+    !reservation.volunteerId ||
+    reservation.volunteerId !== volunteerId
+  ) {
+    const error = new Error(
+      "Volunteer does not own this reservation"
+    );
+    error.statusCode = 403;
+    throw error;
+  }
 }
 
 async function ensureReservationVersion(
@@ -199,6 +227,7 @@ async function updateDeliveryStatus({
     throw new Error("Invalid delivery timestamp");
   }
 
+  // Check idempotency before processing a new transition.
   const existingDelivery = await getExistingDelivery(
     client,
     tableName,
@@ -209,7 +238,8 @@ async function updateDeliveryStatus({
     return resolveDuplicate(
       existingDelivery,
       reservationId,
-      nextStatus
+      nextStatus,
+      volunteerId
     );
   }
 
@@ -223,11 +253,17 @@ async function updateDeliveryStatus({
     throw new Error("Reservation not found");
   }
 
+  // Verify ownership before changing or initializing reservation data.
+  assertReservationOwnership(reservation, volunteerId);
+
   reservation = await ensureReservationVersion(
     client,
     tableName,
     reservation
   );
+
+  // Check ownership again after refreshing the reservation.
+  assertReservationOwnership(reservation, volunteerId);
 
   if (reservation.version !== expectedVersion) {
     throw new Error("Reservation version conflict");
@@ -372,7 +408,8 @@ async function updateDeliveryStatus({
       return resolveDuplicate(
         reservationAfterFailure,
         reservationId,
-        nextStatus
+        nextStatus,
+        volunteerId
       );
     }
 

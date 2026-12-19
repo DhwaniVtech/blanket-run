@@ -37,6 +37,13 @@ function buildDeliveryTransaction({
   }
 
   if (
+    !reservation.volunteerId ||
+    reservation.volunteerId !== volunteerId
+  ) {
+    throw new Error("Volunteer does not own this reservation");
+  }
+
+  if (
     typeof idempotencyKey !== "string" ||
     !idempotencyKey.trim()
   ) {
@@ -130,6 +137,7 @@ function buildDeliveryTransaction({
   const expressionAttributeNames = {
     "#status": "status",
     "#version": "version",
+    "#volunteerId": "volunteerId",
   };
 
   const expressionAttributeValues = {
@@ -169,7 +177,9 @@ function buildDeliveryTransaction({
         },
         UpdateExpression: `SET ${updateExpressionParts.join(", ")}`,
         ConditionExpression:
-          "#status = :expectedStatus AND #version = :expectedVersion",
+          "#status = :expectedStatus " +
+          "AND #version = :expectedVersion " +
+          "AND #volunteerId = :volunteerId",
         ExpressionAttributeNames: expressionAttributeNames,
         ExpressionAttributeValues: expressionAttributeValues,
       },
@@ -206,6 +216,7 @@ function buildDeliveryTransaction({
           entityType: "DELIVERY_IDEMPOTENCY",
           reservationId,
           nextStatus,
+          volunteerId,
           createdAt: timestamp,
           transitionResult: {
             reservation: updatedReservation,
