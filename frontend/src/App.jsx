@@ -1,4 +1,4 @@
-
+﻿
 import { useCallback, useEffect, useState } from "react";
 import "./App.css";
 
@@ -7,8 +7,8 @@ const API_BASE_URL = (
   "https://073rde02c1.execute-api.ap-southeast-2.amazonaws.com"
 ).replace(/\/$/, "");
 
-async function fetchJson(url) {
-  const response = await fetch(url);
+async function fetchJson(url, options = {}) {
+  const response = await fetch(url, options);
   const result = await response.json();
 
   if (!response.ok) {
@@ -46,6 +46,15 @@ function App() {
   const [deliveryError, setDeliveryError] = useState("");
   const [searched, setSearched] = useState(false);
 
+  const [challengeState, setChallengeState] = useState(null);
+  const [challengeLoading, setChallengeLoading] = useState(true);
+  const [challengeError, setChallengeError] = useState("");
+  const [challengeNotice, setChallengeNotice] = useState("");
+  const [claimVolunteerId, setClaimVolunteerId] = useState("TEST-VOLUNTEER-A");
+  const [claimLoading, setClaimLoading] = useState(false);
+  const [rerouteQuantity, setRerouteQuantity] = useState("4");
+  const [rerouteLoading, setRerouteLoading] = useState(false);
+
   const loadInventory = useCallback(async () => {
     try {
       setInventoryError("");
@@ -60,10 +69,13 @@ function App() {
   }, []);
 
   useEffect(() => {
-    loadInventory();
-
+    const initialLoad = setTimeout(loadInventory, 0);
     const interval = setInterval(loadInventory, 60000);
-    return () => clearInterval(interval);
+
+    return () => {
+      clearTimeout(initialLoad);
+      clearInterval(interval);
+    };
   }, [loadInventory]);
 
   async function handleDeliverySearch(event) {
@@ -98,6 +110,95 @@ function App() {
       );
     } finally {
       setDeliveryLoading(false);
+    }
+  }
+
+  const loadChallengeState = useCallback(async () => {
+    try {
+      setChallengeLoading(true);
+      setChallengeError("");
+
+      const data = await fetchJson(`${API_BASE_URL}/challenge/state`);
+      setChallengeState(data);
+    } catch (error) {
+      setChallengeError(error.message || "Unable to load challenge state.");
+    } finally {
+      setChallengeLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const initialLoad = setTimeout(loadChallengeState, 0);
+    return () => clearTimeout(initialLoad);
+  }, [loadChallengeState]);
+
+  async function handleChallengeClaim() {
+    setClaimLoading(true);
+    setChallengeError("");
+    setChallengeNotice("");
+
+    try {
+      const result = await fetchJson(`${API_BASE_URL}/challenge/claim`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          reservationId: "TEST-CLAIM-RES",
+          volunteerId: claimVolunteerId,
+        }),
+      });
+
+      setChallengeNotice(result.message || "Claim completed.");
+      await loadChallengeState();
+    } catch (error) {
+      setChallengeError(error.message || "Unable to claim reservation.");
+    } finally {
+      setClaimLoading(false);
+    }
+  }
+
+  async function handleChallengeReroute() {
+    const quantity = Number(rerouteQuantity);
+
+    const maxReroutableQuantity = Math.min(
+      challengeState.reroute.reservation.quantity,
+      challengeState.reroute.sourceRequest.allocatedQuantity,
+      challengeState.reroute.targetRequest.remainingQuantity
+    );
+
+    if (
+      !Number.isSafeInteger(quantity) ||
+      quantity < 1 ||
+      quantity > maxReroutableQuantity
+    ) {
+      setChallengeError(
+        `Enter a whole number between 1 and ${maxReroutableQuantity}.`
+      );
+      return;
+    }
+
+    setRerouteLoading(true);
+    setChallengeError("");
+    setChallengeNotice("");
+
+    try {
+      const idempotencyKey =
+        `reroute-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+
+      const result = await fetchJson(`${API_BASE_URL}/challenge/reroute`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Idempotency-Key": idempotencyKey,
+        },
+        body: JSON.stringify({ quantity }),
+      });
+
+      setChallengeNotice(result.message || "Reroute completed.");
+      await loadChallengeState();
+    } catch (error) {
+      setChallengeError(error.message || "Unable to reroute reservation.");
+    } finally {
+      setRerouteLoading(false);
     }
   }
 
@@ -163,6 +264,7 @@ function App() {
 
         <nav className="main-nav" aria-label="Main navigation">
           <a href="#transparency">Transparency</a>
+          <a href="#challenge">Challenge Demo</a>
           <a href="#tracking">Track delivery</a>
         </nav>
 
@@ -235,7 +337,7 @@ function App() {
 
         <section className="trust-strip" aria-label="Platform principles">
           <div>
-            <span className="trust-icon">◎</span>
+            <span className="trust-icon">◉</span>
             Verified donations
           </div>
           <div>
@@ -320,7 +422,7 @@ function App() {
             {stats.map((stat, index) => (
               <article className="stat-card" key={stat.label}>
                 <div className={`stat-icon stat-icon-${index}`}>
-                  {["▤", "◷", "✓", "▦"][index]}
+                  {["▰", "◷", "✓", "▦"][index]}
                 </div>
                 <div className="stat-value">
                   {inventoryLoading ? "—" : stat.value.toLocaleString("en-IN")}
@@ -344,6 +446,229 @@ function App() {
           </div>
         </section>
 
+        <section className="challenge-section" id="challenge">
+          <div className="section-heading challenge-heading">
+            <div>
+              <div className="eyebrow">INTERACTIVE AWS DEMONSTRATION</div>
+              <h2>Coordination in action.</h2>
+              <p>
+                Explore reservation claims and request rerouting using isolated
+                test records connected to the live AWS backend.
+              </p>
+            </div>
+
+            <button
+              className="refresh-button"
+              type="button"
+              onClick={loadChallengeState}
+              disabled={challengeLoading}
+            >
+              {challengeLoading ? "Refreshing..." : "Refresh demo"}
+            </button>
+          </div>
+
+          <div className="challenge-disclaimer">
+            <strong>TEST ENVIRONMENT</strong>
+            <span>
+              Actions affect demonstration records only, not real donations
+              or volunteer assignments.
+            </span>
+          </div>
+
+          {challengeError && (
+            <div className="error-banner" role="alert">
+              {challengeError}
+            </div>
+          )}
+
+          {challengeNotice && (
+            <div className="challenge-notice" role="status">
+              {challengeNotice}
+            </div>
+          )}
+
+          {challengeLoading && !challengeState ? (
+            <div className="challenge-loading">
+              Loading live challenge data from AWS...
+            </div>
+          ) : challengeState ? (
+            <div className="challenge-grid">
+              <article className="challenge-card">
+                <div className="challenge-card-top">
+                  <span className="challenge-step">01 / CLAIM</span>
+                  <span className="challenge-tag">Reservation ownership</span>
+                </div>
+
+                <h3>Claim a reservation.</h3>
+                <p className="challenge-description">
+                  Assign the reserved blankets to one of the demonstration
+                  volunteers. Only an unclaimed reservation can be claimed.
+                </p>
+
+                <div className="challenge-record">
+                  <div>
+                    <span>Reservation</span>
+                    <strong>{challengeState.claim.reservation.reservationId}</strong>
+                  </div>
+                  <div>
+                    <span>Quantity</span>
+                    <strong>{challengeState.claim.reservation.quantity} blankets</strong>
+                  </div>
+                  <div>
+                    <span>Status</span>
+                    <strong>{challengeState.claim.reservation.status}</strong>
+                  </div>
+                  <div>
+                    <span>Assigned volunteer</span>
+                    <strong>
+                      {challengeState.claim.reservation.volunteerId || "Unclaimed"}
+                    </strong>
+                  </div>
+                  <div>
+                    <span>Request</span>
+                    <strong>{challengeState.claim.request.requestId}</strong>
+                  </div>
+                </div>
+
+                <label htmlFor="challenge-volunteer">Select test volunteer</label>
+                <select
+                  id="challenge-volunteer"
+                  value={claimVolunteerId}
+                  onChange={(event) => setClaimVolunteerId(event.target.value)}
+                  disabled={claimLoading || Boolean(challengeState.claim.reservation.volunteerId)}
+                >
+                  <option value="TEST-VOLUNTEER-A">Volunteer A</option>
+                  <option value="TEST-VOLUNTEER-B">Volunteer B</option>
+                </select>
+
+                <button
+                  className="primary-button challenge-action"
+                  type="button"
+                  onClick={handleChallengeClaim}
+                  disabled={
+                    claimLoading ||
+                    challengeLoading ||
+                    Boolean(challengeState.claim.reservation.volunteerId) ||
+                    challengeState.claim.reservation.status !== "RESERVED"
+                  }
+                >
+                  {claimLoading
+                    ? "Claiming..."
+                    : challengeState.claim.reservation.volunteerId
+                      ? "Reservation already claimed"
+                      : "Claim reservation"}
+                </button>
+
+                <p className="challenge-footnote">
+                  Bundle and request quantities remain unchanged by a claim.
+                </p>
+              </article>
+
+              <article className="challenge-card">
+                <div className="challenge-card-top">
+                  <span className="challenge-step">02 / REROUTE</span>
+                  <span className="challenge-tag">Request reallocation</span>
+                </div>
+
+                <h3>Reroute a delivery.</h3>
+                <p className="challenge-description">
+                  Transfer part or all of an in-transit reservation from its
+                  source request to the verified target request.
+                </p>
+
+                <div className="challenge-record">
+                  <div>
+                    <span>Reservation</span>
+                    <strong>{challengeState.reroute.reservation.reservationId}</strong>
+                  </div>
+                  <div>
+                    <span>Quantity</span>
+                    <strong>{challengeState.reroute.reservation.quantity} blankets</strong>
+                  </div>
+                  <div>
+                    <span>Volunteer</span>
+                    <strong>
+                      {challengeState.reroute.reservation.volunteerId || "Unassigned"}
+                    </strong>
+                  </div>
+                  <div>
+                    <span>Current request</span>
+                    <strong>{challengeState.reroute.reservation.requestId}</strong>
+                  </div>
+                  <div>
+                    <span>Target request</span>
+                    <strong>{challengeState.reroute.targetRequest.requestId}</strong>
+                  </div>
+                  <div>
+                    <span>Target remaining</span>
+                    <strong>
+                      {challengeState.reroute.targetRequest.remainingQuantity} blankets
+                    </strong>
+                  </div>
+                </div>
+
+                <label htmlFor="challenge-reroute-quantity">
+                  Quantity to reroute
+                </label>
+                <input
+                  id="challenge-reroute-quantity"
+                  type="number"
+                  min="1"
+                  max={Math.min(
+                    challengeState.reroute.reservation.quantity,
+                    challengeState.reroute.sourceRequest.allocatedQuantity,
+                    challengeState.reroute.targetRequest.remainingQuantity
+                  )}
+                  step="1"
+                  value={rerouteQuantity}
+                  onChange={(event) => setRerouteQuantity(event.target.value)}
+                  disabled={
+                    rerouteLoading ||
+                    challengeLoading ||
+                    challengeState.reroute.reservation.status !== "IN_TRANSIT" ||
+                    challengeState.reroute.reservation.requestId !==
+                      challengeState.reroute.sourceRequest.requestId ||
+                    !challengeState.reroute.reservation.volunteerId ||
+                    challengeState.reroute.sourceRequest.allocatedQuantity <= 0 ||
+                    challengeState.reroute.targetRequest.remainingQuantity <= 0
+                  }
+                />
+
+                <button
+                  className="primary-button challenge-action"
+                  type="button"
+                  onClick={handleChallengeReroute}
+                  disabled={
+                    rerouteLoading ||
+                    challengeLoading ||
+                    challengeState.reroute.reservation.status !== "IN_TRANSIT" ||
+                    challengeState.reroute.reservation.requestId !==
+                      challengeState.reroute.sourceRequest.requestId ||
+                    !challengeState.reroute.reservation.volunteerId ||
+                    challengeState.reroute.sourceRequest.allocatedQuantity <= 0 ||
+                    challengeState.reroute.targetRequest.remainingQuantity <= 0
+                  }
+                >
+                  {rerouteLoading
+                    ? "Processing reroute..."
+                    : challengeState.reroute.reservation.requestId !==
+                        challengeState.reroute.sourceRequest.requestId
+                      ? "Already rerouted"
+                      : "Reroute reservation"}
+                </button>
+
+                <p className="challenge-footnote">
+                  Each operation uses an idempotency key to prevent duplicate
+                  processing.
+                </p>
+              </article>
+            </div>
+          ) : (
+            <div className="challenge-loading">
+              Challenge data is unavailable. Use Refresh demo to try again.
+            </div>
+          )}
+        </section>
         <section className="tracking-section" id="tracking">
           <div className="tracking-intro">
             <div className="eyebrow">DELIVERY TRANSPARENCY</div>
@@ -360,7 +685,7 @@ function App() {
 
           <div className="tracking-panel">
             <div className="tracking-panel-heading">
-              <span className="tracking-icon">⌕</span>
+              <span className="tracking-icon">◷</span>
               <div>
                 <h3>Track a delivery</h3>
                 <p>Look up a public delivery record.</p>
@@ -444,3 +769,7 @@ function App() {
 }
 
 export default App;
+
+
+
+
