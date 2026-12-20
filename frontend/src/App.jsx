@@ -1,5 +1,6 @@
 ﻿
 import { useCallback, useEffect, useState } from "react";
+import { useAuth0 } from "@auth0/auth0-react";
 import "./App.css";
 
 const API_BASE_URL = (
@@ -35,6 +36,23 @@ function formatDate(value) {
 }
 
 function App() {
+  const {
+    isAuthenticated,
+    isLoading: authLoading,
+    user,
+    loginWithRedirect,
+    logout,
+    getAccessTokenSilently,
+  } = useAuth0();
+
+  const getApiToken = useCallback(() => {
+    return getAccessTokenSilently({
+      authorizationParams: {
+        audience: import.meta.env.VITE_AUTH0_AUDIENCE,
+      },
+    });
+  }, [getAccessTokenSilently]);
+
   const [inventory, setInventory] = useState(null);
   const [inventoryLoading, setInventoryLoading] = useState(true);
   const [inventoryError, setInventoryError] = useState("");
@@ -50,7 +68,6 @@ function App() {
   const [challengeLoading, setChallengeLoading] = useState(true);
   const [challengeError, setChallengeError] = useState("");
   const [challengeNotice, setChallengeNotice] = useState("");
-  const [claimVolunteerId, setClaimVolunteerId] = useState("TEST-VOLUNTEER-A");
   const [claimLoading, setClaimLoading] = useState(false);
   const [rerouteQuantity, setRerouteQuantity] = useState("4");
   const [rerouteLoading, setRerouteLoading] = useState(false);
@@ -134,23 +151,35 @@ function App() {
   }
 
   const loadChallengeState = useCallback(async () => {
+    if (authLoading) return;
+
+    if (!isAuthenticated) {
+      setChallengeState(null);
+      setChallengeError("");
+      setChallengeLoading(false);
+      return;
+    }
+
     try {
       setChallengeLoading(true);
       setChallengeError("");
 
-      const data = await fetchJson(`${API_BASE_URL}/challenge/state`);
+      const token = await getApiToken();
+      const data = await fetchJson(`${API_BASE_URL}/challenge/state`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
       setChallengeState(data);
     } catch (error) {
+      setChallengeState(null);
       setChallengeError(error.message || "Unable to load challenge state.");
     } finally {
       setChallengeLoading(false);
     }
-  }, []);
+  }, [authLoading, isAuthenticated, getApiToken]);
 
   useEffect(() => {
-    const initialLoad = setTimeout(loadChallengeState, 0);
-    return () => clearTimeout(initialLoad);
-  }, [loadChallengeState]);
+    if (!authLoading) loadChallengeState();
+  }, [authLoading, loadChallengeState]);
 
   async function handleChallengeClaim() {
     setClaimLoading(true);
@@ -158,12 +187,15 @@ function App() {
     setChallengeNotice("");
 
     try {
+      const token = await getApiToken();
       const result = await fetchJson(`${API_BASE_URL}/challenge/claim`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
         body: JSON.stringify({
           reservationId: "TEST-CLAIM-RES",
-          volunteerId: claimVolunteerId,
         }),
       });
 
@@ -204,11 +236,13 @@ function App() {
       const idempotencyKey =
         `reroute-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 
+      const token = await getApiToken();
       const result = await fetchJson(`${API_BASE_URL}/challenge/reroute`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
           "Idempotency-Key": idempotencyKey,
+          Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({ quantity }),
       });
@@ -614,7 +648,7 @@ function App() {
               className="refresh-button"
               type="button"
               onClick={loadChallengeState}
-              disabled={challengeLoading}
+              disabled={challengeLoading || !isAuthenticated}
             >
               {challengeLoading ? "Refreshing..." : "Refresh demo"}
             </button>
@@ -628,9 +662,45 @@ function App() {
             </span>
           </div>
 
+          {!authLoading && !isAuthenticated ? (
+            <div className="challenge-auth-panel">
+              <p>
+                Sign in with an approved volunteer account to access the live
+                coordination demo. Only accounts with volunteer permissions
+                can claim or reroute reservations.
+              </p>
+              <button
+                className="primary-button"
+                type="button"
+                onClick={() => loginWithRedirect()}
+              >
+                Sign in as volunteer
+              </button>
+            </div>
+          ) : isAuthenticated ? (
+            <div className="challenge-auth-panel">
+              <span>
+                Signed in as {user?.name || user?.email || "volunteer"}
+              </span>
+              <button
+                className="refresh-button"
+                type="button"
+                onClick={() =>
+                  logout({
+                    logoutParams: { returnTo: window.location.origin },
+                  })
+                }
+              >
+                Sign out
+              </button>
+            </div>
+          ) : null}
+
           {challengeError && (
             <div className="error-banner" role="alert">
-              {challengeError}
+              {challengeError.includes("Insufficient permissions")
+                ? "Your account is signed in but does not have approved volunteer access yet."
+                : challengeError}
             </div>
           )}
 
@@ -640,7 +710,11 @@ function App() {
             </div>
           )}
 
-          {challengeLoading && !challengeState ? (
+          {authLoading ? (
+            <div className="challenge-loading">
+              Checking sign-in...
+            </div>
+          ) : !isAuthenticated ? null : challengeLoading && !challengeState ? (
             <div className="challenge-loading">
               Loading live challenge data from AWS...
             </div>
@@ -654,8 +728,8 @@ function App() {
 
                 <h3>Claim a reservation.</h3>
                 <p className="challenge-description">
-                  Assign the reserved blankets to one of the demonstration
-                  volunteers. Only an unclaimed reservation can be claimed.
+                  Claim the reserved blankets using your signed-in volunteer
+                  account. Only an unclaimed reservation can be claimed.
                 </p>
 
                 <div className="challenge-record">
@@ -682,17 +756,6 @@ function App() {
                     <strong>{challengeState.claim.request.requestId}</strong>
                   </div>
                 </div>
-
-                <label htmlFor="challenge-volunteer">Select test volunteer</label>
-                <select
-                  id="challenge-volunteer"
-                  value={claimVolunteerId}
-                  onChange={(event) => setClaimVolunteerId(event.target.value)}
-                  disabled={claimLoading || Boolean(challengeState.claim.reservation.volunteerId)}
-                >
-                  <option value="TEST-VOLUNTEER-A">Volunteer A</option>
-                  <option value="TEST-VOLUNTEER-B">Volunteer B</option>
-                </select>
 
                 <button
                   className="primary-button challenge-action"

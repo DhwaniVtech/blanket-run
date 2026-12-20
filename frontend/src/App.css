@@ -1505,6 +1505,33 @@
   letter-spacing: 1px;
 }
 
+.challenge-auth-panel {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  margin-bottom: 24px;
+  padding: 18px 20px;
+  border: 1px solid rgb(15 27 61 / 10%);
+  border-radius: var(--radius-card);
+  background: var(--haldi-surface);
+  color: var(--dhundh-ink);
+}
+
+.challenge-auth-panel p {
+  max-width: 680px;
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.65;
+}
+
+.challenge-auth-panel > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  font-weight: 600;
+}
+
 .challenge-notice {
   margin-bottom: 20px;
   padding: 14px 18px;
@@ -1684,6 +1711,12 @@
 
   .challenge-card-top {
     align-items: flex-start;
+  }
+
+  .challenge-auth-panel {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 14px;
   }
 
   .challenge-disclaimer {
