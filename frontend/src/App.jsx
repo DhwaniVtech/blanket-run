@@ -10,14 +10,27 @@ const API_BASE_URL = (
 
 async function fetchJson(url, options = {}) {
   const response = await fetch(url, options);
-  const result = await response.json();
+
+  let result = {};
+
+  try {
+    result = await response.json();
+  } catch {
+    result = {};
+  }
 
   if (!response.ok) {
-    throw new Error(result.message || `Request failed (${response.status})`);
+    throw new Error(
+      result.message || ("Request failed (" + response.status + ")")
+    );
   }
 
   if (typeof result.body === "string") {
-    return JSON.parse(result.body);
+    try {
+      return JSON.parse(result.body);
+    } catch {
+      return result;
+    }
   }
 
   return result;
@@ -27,7 +40,10 @@ function formatDate(value) {
   if (!value) return "Not available";
 
   const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "Not available";
+
+  if (Number.isNaN(date.getTime())) {
+    return "Not available";
+  }
 
   return date.toLocaleString("en-IN", {
     dateStyle: "medium",
@@ -72,6 +88,15 @@ function App() {
   const [rerouteQuantity, setRerouteQuantity] = useState("4");
   const [rerouteLoading, setRerouteLoading] = useState(false);
 
+  const [adminTestLoading, setAdminTestLoading] = useState(false);
+  const [adminTestResult, setAdminTestResult] = useState("");
+
+  const [collectionDonationId, setCollectionDonationId] = useState("");
+  const [verifiedQuantity, setVerifiedQuantity] = useState("");
+  const [collectionLoading, setCollectionLoading] = useState(false);
+  const [collectionError, setCollectionError] = useState("");
+  const [collectionSuccess, setCollectionSuccess] = useState("");
+
   const emptyDonationForm = {
     organizationName: "",
     organizationType: "NGO",
@@ -91,15 +116,20 @@ function App() {
   const [donationError, setDonationError] = useState("");
   const [donationSuccess, setDonationSuccess] = useState("");
 
-
   const loadInventory = useCallback(async () => {
     try {
       setInventoryError("");
-      const data = await fetchJson(`${API_BASE_URL}/inventory`);
+
+      const data = await fetchJson(
+        API_BASE_URL + "/inventory"
+      );
+
       setInventory(data.inventory || data);
       setLastUpdated(new Date());
     } catch (error) {
-      setInventoryError(error.message || "Unable to load inventory.");
+      setInventoryError(
+        error.message || "Unable to load inventory."
+      );
     } finally {
       setInventoryLoading(false);
     }
@@ -136,14 +166,17 @@ function App() {
 
     try {
       const data = await fetchJson(
-        `${API_BASE_URL}/deliveries/${encodeURIComponent(normalizedReference)}`
+        API_BASE_URL +
+          "/deliveries/" +
+          encodeURIComponent(normalizedReference)
       );
 
       const record = data.delivery || data.record || data;
       setDelivery(record);
     } catch (error) {
       setDeliveryError(
-        error.message || "No public delivery record was found for this reference."
+        error.message ||
+          "No public delivery record was found for this reference."
       );
     } finally {
       setDeliveryLoading(false);
@@ -165,20 +198,31 @@ function App() {
       setChallengeError("");
 
       const token = await getApiToken();
-      const data = await fetchJson(`${API_BASE_URL}/challenge/state`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+
+      const data = await fetchJson(
+        API_BASE_URL + "/challenge/state",
+        {
+          headers: {
+            Authorization: "Bearer " + token,
+          },
+        }
+      );
+
       setChallengeState(data);
     } catch (error) {
       setChallengeState(null);
-      setChallengeError(error.message || "Unable to load challenge state.");
+      setChallengeError(
+        error.message || "Unable to load challenge state."
+      );
     } finally {
       setChallengeLoading(false);
     }
   }, [authLoading, isAuthenticated, getApiToken]);
 
   useEffect(() => {
-    if (!authLoading) loadChallengeState();
+    if (!authLoading) {
+      loadChallengeState();
+    }
   }, [authLoading, loadChallengeState]);
 
   async function handleChallengeClaim() {
@@ -188,27 +232,38 @@ function App() {
 
     try {
       const token = await getApiToken();
-      const result = await fetchJson(`${API_BASE_URL}/challenge/claim`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          reservationId: "TEST-CLAIM-RES",
-        }),
-      });
 
-      setChallengeNotice(result.message || "Claim completed.");
+      const result = await fetchJson(
+        API_BASE_URL + "/challenge/claim",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: "Bearer " + token,
+          },
+          body: JSON.stringify({
+            reservationId: "TEST-CLAIM-RES",
+          }),
+        }
+      );
+
+      setChallengeNotice(
+        result.message || "Claim completed."
+      );
+
       await loadChallengeState();
     } catch (error) {
-      setChallengeError(error.message || "Unable to claim reservation.");
+      setChallengeError(
+        error.message || "Unable to claim reservation."
+      );
     } finally {
       setClaimLoading(false);
     }
   }
 
   async function handleChallengeReroute() {
+    if (!challengeState?.reroute) return;
+
     const quantity = Number(rerouteQuantity);
 
     const maxReroutableQuantity = Math.min(
@@ -223,7 +278,9 @@ function App() {
       quantity > maxReroutableQuantity
     ) {
       setChallengeError(
-        `Enter a whole number between 1 and ${maxReroutableQuantity}.`
+        "Enter a whole number between 1 and " +
+          maxReroutableQuantity +
+          "."
       );
       return;
     }
@@ -234,62 +291,227 @@ function App() {
 
     try {
       const idempotencyKey =
-        `reroute-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+        "reroute-" +
+        Date.now() +
+        "-" +
+        Math.random().toString(36).slice(2, 10);
 
       const token = await getApiToken();
-      const result = await fetchJson(`${API_BASE_URL}/challenge/reroute`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "Idempotency-Key": idempotencyKey,
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({ quantity }),
-      });
 
-      setChallengeNotice(result.message || "Reroute completed.");
+      const result = await fetchJson(
+        API_BASE_URL + "/challenge/reroute",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "Idempotency-Key": idempotencyKey,
+            Authorization: "Bearer " + token,
+          },
+          body: JSON.stringify({
+            quantity: quantity,
+          }),
+        }
+      );
+
+      setChallengeNotice(
+        result.message || "Reroute completed."
+      );
+
       await loadChallengeState();
     } catch (error) {
-      setChallengeError(error.message || "Unable to reroute reservation.");
+      setChallengeError(
+        error.message || "Unable to reroute reservation."
+      );
     } finally {
       setRerouteLoading(false);
     }
   }
 
+  async function handleAdminAuthorizationTest() {
+    setAdminTestLoading(true);
+    setAdminTestResult("");
+
+    try {
+      const token = await getApiToken();
+
+      const response = await fetch(
+        API_BASE_URL +
+          "/donations/DON-2026-AAAAAAAA/collect",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: "Bearer " + token,
+          },
+          body: JSON.stringify({
+            verifiedQuantity: 1,
+          }),
+        }
+      );
+
+      let result = {};
+
+      try {
+        result = await response.json();
+      } catch {
+        result = {};
+      }
+
+      if (response.status === 404) {
+        setAdminTestResult(
+          "SUCCESS: ADMIN authorization passed. The endpoint reached the Lambda, which correctly reported that the test donation does not exist."
+        );
+      } else if (response.status === 403) {
+        setAdminTestResult(
+          "ADMIN authorization denied (403): " +
+            (result.message || "Administrator access required.")
+        );
+      } else if (response.status === 401) {
+        setAdminTestResult(
+          "Authentication failed (401). Check the access token and Auth0 configuration."
+        );
+      } else {
+        setAdminTestResult(
+          "HTTP " +
+            response.status +
+            ": " +
+            (result.message || JSON.stringify(result))
+        );
+      }
+    } catch (error) {
+      setAdminTestResult(
+        "Test failed: " +
+          (error.message || "Unable to contact the API.")
+      );
+    } finally {
+      setAdminTestLoading(false);
+    }
+  }
+
+  async function handleDonationCollection(event) {
+    event.preventDefault();
+
+    setCollectionError("");
+    setCollectionSuccess("");
+
+    if (!isAuthenticated) {
+      setCollectionError("Please sign in before attempting collection.");
+      return;
+    }
+
+    const donationId = collectionDonationId.trim().toUpperCase();
+    const quantity = Number(verifiedQuantity);
+
+    if (!/^DON-\d{4}-[A-F0-9]{8}$/.test(donationId)) {
+      setCollectionError(
+        "Enter a valid donation ID, such as DON-2026-1234ABCD."
+      );
+      return;
+    }
+
+    if (!Number.isSafeInteger(quantity) || quantity < 1) {
+      setCollectionError(
+        "Verified quantity must be a positive whole number."
+      );
+      return;
+    }
+
+    setCollectionLoading(true);
+
+    try {
+      const token = await getApiToken();
+
+      const result = await fetchJson(
+        API_BASE_URL +
+          "/donations/" +
+          encodeURIComponent(donationId) +
+          "/collect",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: "Bearer " + token,
+          },
+          body: JSON.stringify({
+            verifiedQuantity: quantity,
+          }),
+        }
+      );
+
+      const bundleId = result.collection?.bundleId;
+
+      setCollectionSuccess(
+        (result.message || "Donation collection completed.") +
+          (bundleId ? " Inventory bundle: " + bundleId : "")
+      );
+
+      setCollectionDonationId("");
+      setVerifiedQuantity("");
+
+      await loadInventory();
+    } catch (error) {
+      setCollectionError(
+        error.message ||
+          "Unable to collect this donation. Check the donation status and your administrator permissions."
+      );
+    } finally {
+      setCollectionLoading(false);
+    }
+  }
+
   function handleDonationChange(event) {
     const { name, value } = event.target;
-    setDonationForm((current) => ({ ...current, [name]: value }));
+
+    setDonationForm((current) => ({
+      ...current,
+      [name]: value,
+    }));
   }
 
   async function handleDonationSubmit(event) {
     event.preventDefault();
+
     setDonationLoading(true);
     setDonationError("");
     setDonationSuccess("");
 
     const payload = {
       ...donationForm,
-      estimatedQuantity: Number(donationForm.estimatedQuantity),
+      estimatedQuantity: Number(
+        donationForm.estimatedQuantity
+      ),
     };
 
-    if (!payload.preferredPickupDate) delete payload.preferredPickupDate;
+    if (!payload.preferredPickupDate) {
+      delete payload.preferredPickupDate;
+    }
+
     if (!payload.additionalInformation.trim()) {
       delete payload.additionalInformation;
     }
 
     try {
-      const result = await fetchJson(`${API_BASE_URL}/donations`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
+      const result = await fetchJson(
+        API_BASE_URL + "/donations",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify(payload),
+        }
+      );
 
       setDonationSuccess(
-        result.message || "Your donation offer has been submitted successfully."
+        result.message ||
+          "Your donation offer has been submitted successfully."
       );
+
       setDonationForm({ ...emptyDonationForm });
     } catch (error) {
-      setDonationError(error.message || "Unable to submit your donation offer.");
+      setDonationError(
+        error.message || "Unable to submit your donation offer."
+      );
     } finally {
       setDonationLoading(false);
     }
@@ -390,6 +612,7 @@ function App() {
               <a className="primary-button" href="#donate">
                 Offer blankets <span aria-hidden="true">→</span>
               </a>
+
               <a className="secondary-button" href="#transparency">
                 Explore transparency
               </a>
@@ -407,20 +630,24 @@ function App() {
             aria-label="Illustration of a folded blanket representing winter relief"
           >
             <div className="visual-glow" />
+
             <div className="visual-card visual-card-back">
               <span className="visual-symbol">❄</span>
             </div>
+
             <div className="visual-card visual-card-front">
               <div className="blanket-illustration">
                 <div className="blanket-fold fold-one" />
                 <div className="blanket-fold fold-two" />
                 <div className="blanket-fold fold-three" />
               </div>
+
               <div className="visual-caption">
                 <span>WARMTH IN MOTION</span>
                 <strong>One community. One purpose.</strong>
               </div>
             </div>
+
             <div className="floating-label">
               <span className="floating-icon">✓</span>
               Verified inventory
@@ -446,7 +673,11 @@ function App() {
         <section className="journey-section" aria-labelledby="journey-title">
           <div className="journey-heading">
             <div className="eyebrow">THE JOURNEY OF A BLANKET</div>
-            <h2 id="journey-title">A blanket is more than a donation.</h2>
+
+            <h2 id="journey-title">
+              A blanket is more than a donation.
+            </h2>
+
             <p>
               It is warmth, dignity, and care reaching someone who needs it.
               Here is how Blanket Run helps connect each part of that journey.
@@ -457,14 +688,20 @@ function App() {
             {journeySteps.map((step, index) => (
               <article className="journey-card" key={step.number}>
                 <div className="journey-card-top">
-                  <span className="journey-number">{step.number}</span>
+                  <span className="journey-number">
+                    {step.number}
+                  </span>
+
                   <span className="journey-symbol" aria-hidden="true">
                     {step.symbol}
                   </span>
                 </div>
 
                 <div className="journey-card-content">
-                  <span className="journey-label">{step.label}</span>
+                  <span className="journey-label">
+                    {step.label}
+                  </span>
+
                   <h3>{step.title}</h3>
                   <p>{step.description}</p>
                 </div>
@@ -485,100 +722,290 @@ function App() {
         </section>
 
         <section className="donation-section" id="donate">
-  <div className="donation-intro">
-    <p className="eyebrow">PASS WARMTH FORWARD</p>
-    <h2>Every blanket can make a difference.</h2>
-    <p>Have blankets to share? Tell us a little about your donation. Our team will review your offer and coordinate the next steps.</p>
-    <p className="donation-note">Your offer is not an instant pickup confirmation. Our team will contact you after reviewing the details.</p>
-  </div>
+          <div className="donation-intro">
+            <p className="eyebrow">PASS WARMTH FORWARD</p>
 
-  <div className="donation-panel">
-    <div className="donation-panel-heading">
-      <p className="eyebrow">DONATION OFFER</p>
-      <h3>Let's bring warmth together.</h3>
-      <p>Fields marked * are required.</p>
-    </div>
+            <h2>Every blanket can make a difference.</h2>
 
-    <form className="donation-form" onSubmit={handleDonationSubmit}>
-      <div className="donation-form-grid">
-        <label className="donation-field">
-          Organization / donor name *
-          <input name="organizationName" value={donationForm.organizationName} onChange={handleDonationChange} required />
-        </label>
+            <p>
+              Have blankets to share? Tell us a little about your donation.
+              Our team will review your offer and coordinate the next steps.
+            </p>
 
-        <label className="donation-field">
-          Donor type *
-          <select name="organizationType" value={donationForm.organizationType} onChange={handleDonationChange} required>
-            <option value="RESIDENTIAL_SOCIETY">Residential society</option>
-            <option value="COLONY">Colony / community</option>
-            <option value="NGO">NGO / nonprofit</option>
-            <option value="COMPANY">Company</option>
-            <option value="INDIVIDUAL">Individual</option>
-            <option value="OTHER">Other</option>
-          </select>
-        </label>
+            <p className="donation-note">
+              Your offer is not an instant pickup confirmation. Our team will
+              contact you after reviewing the details.
+            </p>
+          </div>
 
-        <label className="donation-field">
-          Contact person *
-          <input name="administratorName" value={donationForm.administratorName} onChange={handleDonationChange} required />
-        </label>
+          <div className="donation-panel">
+            <div className="donation-panel-heading">
+              <p className="eyebrow">DONATION OFFER</p>
+              <h3>Let's bring warmth together.</h3>
+              <p>Fields marked * are required.</p>
+            </div>
 
-        <label className="donation-field">
-          Designation *
-          <input name="designation" value={donationForm.designation} onChange={handleDonationChange} required />
-        </label>
+            <form className="donation-form" onSubmit={handleDonationSubmit}>
+              <div className="donation-form-grid">
+                <label className="donation-field">
+                  Organization / donor name *
+                  <input
+                    name="organizationName"
+                    value={donationForm.organizationName}
+                    onChange={handleDonationChange}
+                    required
+                  />
+                </label>
 
-        <label className="donation-field">
-          Phone number *
-          <input type="tel" name="contactNumber" value={donationForm.contactNumber} onChange={handleDonationChange} required />
-        </label>
+                <label className="donation-field">
+                  Donor type *
+                  <select
+                    name="organizationType"
+                    value={donationForm.organizationType}
+                    onChange={handleDonationChange}
+                    required
+                  >
+                    <option value="RESIDENTIAL_SOCIETY">
+                      Residential society
+                    </option>
+                    <option value="COLONY">Colony / community</option>
+                    <option value="NGO">NGO / nonprofit</option>
+                    <option value="COMPANY">Company</option>
+                    <option value="INDIVIDUAL">Individual</option>
+                    <option value="OTHER">Other</option>
+                  </select>
+                </label>
 
-        <label className="donation-field">
-          Email address *
-          <input type="email" name="email" value={donationForm.email} onChange={handleDonationChange} required />
-        </label>
+                <label className="donation-field">
+                  Contact person *
+                  <input
+                    name="administratorName"
+                    value={donationForm.administratorName}
+                    onChange={handleDonationChange}
+                    required
+                  />
+                </label>
 
-        <label className="donation-field donation-field-wide">
-          Pickup address *
-          <textarea name="address" rows="3" value={donationForm.address} onChange={handleDonationChange} required />
-        </label>
+                <label className="donation-field">
+                  Designation *
+                  <input
+                    name="designation"
+                    value={donationForm.designation}
+                    onChange={handleDonationChange}
+                    required
+                  />
+                </label>
 
-        <label className="donation-field">
-          Estimated blanket quantity *
-          <input type="number" name="estimatedQuantity" min="1" step="1" value={donationForm.estimatedQuantity} onChange={handleDonationChange} required />
-        </label>
+                <label className="donation-field">
+                  Phone number *
+                  <input
+                    type="tel"
+                    name="contactNumber"
+                    value={donationForm.contactNumber}
+                    onChange={handleDonationChange}
+                    required
+                  />
+                </label>
 
-        <label className="donation-field">
-          Blanket condition *
-          <select name="blanketCondition" value={donationForm.blanketCondition} onChange={handleDonationChange} required>
-            <option value="NEW">New</option>
-            <option value="GENTLY_USED">Gently used</option>
-          </select>
-        </label>
+                <label className="donation-field">
+                  Email address *
+                  <input
+                    type="email"
+                    name="email"
+                    value={donationForm.email}
+                    onChange={handleDonationChange}
+                    required
+                  />
+                </label>
 
-        <label className="donation-field">
-          Preferred pickup date
-          <input type="date" name="preferredPickupDate" value={donationForm.preferredPickupDate} onChange={handleDonationChange} />
-        </label>
+                <label className="donation-field donation-field-wide">
+                  Pickup address *
+                  <textarea
+                    name="address"
+                    rows="3"
+                    value={donationForm.address}
+                    onChange={handleDonationChange}
+                    required
+                  />
+                </label>
 
-        <label className="donation-field donation-field-wide">
-          Anything else we should know?
-          <textarea name="additionalInformation" rows="3" value={donationForm.additionalInformation} onChange={handleDonationChange} />
-        </label>
-      </div>
+                <label className="donation-field">
+                  Estimated blanket quantity *
+                  <input
+                    type="number"
+                    name="estimatedQuantity"
+                    min="1"
+                    step="1"
+                    value={donationForm.estimatedQuantity}
+                    onChange={handleDonationChange}
+                    required
+                  />
+                </label>
 
-      {donationError && <p className="donation-feedback donation-error" role="alert">{donationError}</p>}
-      {donationSuccess && <p className="donation-feedback donation-success" role="status">{donationSuccess}</p>}
+                <label className="donation-field">
+                  Blanket condition *
+                  <select
+                    name="blanketCondition"
+                    value={donationForm.blanketCondition}
+                    onChange={handleDonationChange}
+                    required
+                  >
+                    <option value="NEW">New</option>
+                    <option value="GENTLY_USED">Gently used</option>
+                  </select>
+                </label>
 
-      <button className="donation-submit" type="submit" disabled={donationLoading}>
-        {donationLoading ? "Submitting..." : "Offer blankets ?"}
-      </button>
-      <p className="donation-privacy">Your contact details are used to coordinate this donation offer.</p>
-    </form>
-  </div>
-</section>
+                <label className="donation-field">
+                  Preferred pickup date
+                  <input
+                    type="date"
+                    name="preferredPickupDate"
+                    value={donationForm.preferredPickupDate}
+                    onChange={handleDonationChange}
+                  />
+                </label>
 
-<section className="transparency-section" id="transparency">
+                <label className="donation-field donation-field-wide">
+                  Anything else we should know?
+                  <textarea
+                    name="additionalInformation"
+                    rows="3"
+                    value={donationForm.additionalInformation}
+                    onChange={handleDonationChange}
+                  />
+                </label>
+              </div>
+
+              {donationError && (
+                <p className="donation-feedback donation-error" role="alert">
+                  {donationError}
+                </p>
+              )}
+
+              {donationSuccess && (
+                <p className="donation-feedback donation-success" role="status">
+                  {donationSuccess}
+                </p>
+              )}
+
+              <button
+                className="donation-submit"
+                type="submit"
+                disabled={donationLoading}
+              >
+                {donationLoading ? "Submitting..." : "Offer blankets →"}
+              </button>
+
+              <p className="donation-privacy">
+                Your contact details are used to coordinate this donation offer.
+              </p>
+            </form>
+          </div>
+        </section>
+
+        <section className="admin-section" id="admin-collection">
+          <div className="section-heading">
+            <div>
+              <div className="eyebrow">ADMINISTRATOR OPERATIONS</div>
+              <h2>Verify and collect donations.</h2>
+              <p>
+                Record the quantity physically verified at pickup. Successful
+                collection creates the corresponding inventory bundle.
+              </p>
+            </div>
+          </div>
+
+          <div className="donation-panel">
+            <div className="donation-panel-heading">
+              <p className="eyebrow">PROTECTED OPERATION</p>
+              <h3>Donation collection</h3>
+              <p>
+                Sign in with an account assigned the ADMIN role in Auth0.
+                The backend independently verifies administrator permissions.
+              </p>
+            </div>
+
+            {!isAuthenticated ? (
+              <div className="challenge-auth-panel">
+                <p>
+                  Administrator sign-in is required to collect donations.
+                </p>
+
+                <button
+                  className="primary-button"
+                  type="button"
+                  onClick={() => loginWithRedirect()}
+                >
+                  Sign in
+                </button>
+              </div>
+            ) : (
+              <form
+                className="donation-form"
+                onSubmit={handleDonationCollection}
+              >
+                <div className="donation-form-grid">
+                  <label className="donation-field donation-field-wide">
+                    Donation ID *
+                    <input
+                      type="text"
+                      placeholder="DON-2026-1234ABCD"
+                      value={collectionDonationId}
+                      onChange={(event) =>
+                        setCollectionDonationId(event.target.value)
+                      }
+                      required
+                    />
+                  </label>
+
+                  <label className="donation-field donation-field-wide">
+                    Physically verified blanket quantity *
+                    <input
+                      type="number"
+                      min="1"
+                      step="1"
+                      placeholder="Enter actual collected quantity"
+                      value={verifiedQuantity}
+                      onChange={(event) =>
+                        setVerifiedQuantity(event.target.value)
+                      }
+                      required
+                    />
+                  </label>
+                </div>
+
+                {collectionError && (
+                  <p className="donation-feedback donation-error" role="alert">
+                    {collectionError}
+                  </p>
+                )}
+
+                {collectionSuccess && (
+                  <p className="donation-feedback donation-success" role="status">
+                    {collectionSuccess}
+                  </p>
+                )}
+
+                <button
+                  className="donation-submit"
+                  type="submit"
+                  disabled={collectionLoading}
+                >
+                  {collectionLoading
+                    ? "Verifying collection..."
+                    : "Verify and collect donation →"}
+                </button>
+
+                <p className="donation-privacy">
+                  Only donations with PICKUP_SCHEDULED status can be collected.
+                  Repeated collection with the same quantity is idempotent.
+                </p>
+              </form>
+            )}
+          </div>
+        </section>
+
+        <section className="transparency-section" id="transparency">
           <div className="section-heading">
             <div>
               <div className="eyebrow">PUBLIC TRANSPARENCY</div>
@@ -608,12 +1035,16 @@ function App() {
           <div className="stats-grid">
             {stats.map((stat, index) => (
               <article className="stat-card" key={stat.label}>
-                <div className={`stat-icon stat-icon-${index}`}>
+                <div className={"stat-icon stat-icon-" + index}>
                   {["▰", "◷", "✓", "▦"][index]}
                 </div>
+
                 <div className="stat-value">
-                  {inventoryLoading ? "—" : stat.value.toLocaleString("en-IN")}
+                  {inventoryLoading
+                    ? "—"
+                    : stat.value.toLocaleString("en-IN")}
                 </div>
+
                 <h3>{stat.label}</h3>
                 <p>{stat.description}</p>
               </article>
@@ -622,11 +1053,14 @@ function App() {
 
           <div className="data-footnote">
             <span className="live-indicator" />
+
             {inventoryLoading
               ? "Connecting to live inventory..."
-              : `Connected to public inventory API${
-                  lastUpdated ? ` · Updated ${formatDate(lastUpdated)}` : ""
-                }`}
+              : "Connected to public inventory API" +
+                (lastUpdated
+                  ? " · Updated " + formatDate(lastUpdated)
+                  : "")}
+
             <span className="auto-refresh">
               Auto-refreshes every 60 seconds
             </span>
@@ -669,6 +1103,7 @@ function App() {
                 coordination demo. Only accounts with volunteer permissions
                 can claim or reroute reservations.
               </p>
+
               <button
                 className="primary-button"
                 type="button"
@@ -682,17 +1117,37 @@ function App() {
               <span>
                 Signed in as {user?.name || user?.email || "volunteer"}
               </span>
+
+              <button
+                className="refresh-button"
+                type="button"
+                onClick={handleAdminAuthorizationTest}
+                disabled={adminTestLoading}
+              >
+                {adminTestLoading
+                  ? "Testing ADMIN..."
+                  : "Test ADMIN authorization"}
+              </button>
+
               <button
                 className="refresh-button"
                 type="button"
                 onClick={() =>
                   logout({
-                    logoutParams: { returnTo: window.location.origin },
+                    logoutParams: {
+                      returnTo: window.location.origin,
+                    },
                   })
                 }
               >
                 Sign out
               </button>
+
+              {adminTestResult && (
+                <p className="challenge-notice" role="status">
+                  {adminTestResult}
+                </p>
+              )}
             </div>
           ) : null}
 
@@ -714,7 +1169,8 @@ function App() {
             <div className="challenge-loading">
               Checking sign-in...
             </div>
-          ) : !isAuthenticated ? null : challengeLoading && !challengeState ? (
+          ) : !isAuthenticated ? null : challengeLoading &&
+            !challengeState ? (
             <div className="challenge-loading">
               Loading live challenge data from AWS...
             </div>
@@ -723,10 +1179,13 @@ function App() {
               <article className="challenge-card">
                 <div className="challenge-card-top">
                   <span className="challenge-step">01 / CLAIM</span>
-                  <span className="challenge-tag">Reservation ownership</span>
+                  <span className="challenge-tag">
+                    Reservation ownership
+                  </span>
                 </div>
 
                 <h3>Claim a reservation.</h3>
+
                 <p className="challenge-description">
                   Claim the reserved blankets using your signed-in volunteer
                   account. Only an unclaimed reservation can be claimed.
@@ -735,25 +1194,38 @@ function App() {
                 <div className="challenge-record">
                   <div>
                     <span>Reservation</span>
-                    <strong>{challengeState.claim.reservation.reservationId}</strong>
+                    <strong>
+                      {challengeState.claim.reservation.reservationId}
+                    </strong>
                   </div>
+
                   <div>
                     <span>Quantity</span>
-                    <strong>{challengeState.claim.reservation.quantity} blankets</strong>
+                    <strong>
+                      {challengeState.claim.reservation.quantity} blankets
+                    </strong>
                   </div>
+
                   <div>
                     <span>Status</span>
-                    <strong>{challengeState.claim.reservation.status}</strong>
+                    <strong>
+                      {challengeState.claim.reservation.status}
+                    </strong>
                   </div>
+
                   <div>
                     <span>Assigned volunteer</span>
                     <strong>
-                      {challengeState.claim.reservation.volunteerId || "Unclaimed"}
+                      {challengeState.claim.reservation.volunteerId ||
+                        "Unclaimed"}
                     </strong>
                   </div>
+
                   <div>
                     <span>Request</span>
-                    <strong>{challengeState.claim.request.requestId}</strong>
+                    <strong>
+                      {challengeState.claim.request.requestId}
+                    </strong>
                   </div>
                 </div>
 
@@ -764,7 +1236,9 @@ function App() {
                   disabled={
                     claimLoading ||
                     challengeLoading ||
-                    Boolean(challengeState.claim.reservation.volunteerId) ||
+                    Boolean(
+                      challengeState.claim.reservation.volunteerId
+                    ) ||
                     challengeState.claim.reservation.status !== "RESERVED"
                   }
                 >
@@ -783,10 +1257,13 @@ function App() {
               <article className="challenge-card">
                 <div className="challenge-card-top">
                   <span className="challenge-step">02 / REROUTE</span>
-                  <span className="challenge-tag">Request reallocation</span>
+                  <span className="challenge-tag">
+                    Request reallocation
+                  </span>
                 </div>
 
                 <h3>Reroute a delivery.</h3>
+
                 <p className="challenge-description">
                   Transfer part or all of an in-transit reservation from its
                   source request to the verified target request.
@@ -795,26 +1272,40 @@ function App() {
                 <div className="challenge-record">
                   <div>
                     <span>Reservation</span>
-                    <strong>{challengeState.reroute.reservation.reservationId}</strong>
+                    <strong>
+                      {challengeState.reroute.reservation.reservationId}
+                    </strong>
                   </div>
+
                   <div>
                     <span>Quantity</span>
-                    <strong>{challengeState.reroute.reservation.quantity} blankets</strong>
+                    <strong>
+                      {challengeState.reroute.reservation.quantity} blankets
+                    </strong>
                   </div>
+
                   <div>
                     <span>Volunteer</span>
                     <strong>
-                      {challengeState.reroute.reservation.volunteerId || "Unassigned"}
+                      {challengeState.reroute.reservation.volunteerId ||
+                        "Unassigned"}
                     </strong>
                   </div>
+
                   <div>
                     <span>Current request</span>
-                    <strong>{challengeState.reroute.reservation.requestId}</strong>
+                    <strong>
+                      {challengeState.reroute.reservation.requestId}
+                    </strong>
                   </div>
+
                   <div>
                     <span>Target request</span>
-                    <strong>{challengeState.reroute.targetRequest.requestId}</strong>
+                    <strong>
+                      {challengeState.reroute.targetRequest.requestId}
+                    </strong>
                   </div>
+
                   <div>
                     <span>Target remaining</span>
                     <strong>
@@ -826,6 +1317,7 @@ function App() {
                 <label htmlFor="challenge-reroute-quantity">
                   Quantity to reroute
                 </label>
+
                 <input
                   id="challenge-reroute-quantity"
                   type="number"
@@ -837,7 +1329,9 @@ function App() {
                   )}
                   step="1"
                   value={rerouteQuantity}
-                  onChange={(event) => setRerouteQuantity(event.target.value)}
+                  onChange={(event) =>
+                    setRerouteQuantity(event.target.value)
+                  }
                   disabled={
                     rerouteLoading ||
                     challengeLoading ||
@@ -885,14 +1379,17 @@ function App() {
             </div>
           )}
         </section>
+
         <section className="tracking-section" id="tracking">
           <div className="tracking-intro">
             <div className="eyebrow">DELIVERY TRANSPARENCY</div>
             <h2>Follow the warmth.</h2>
+
             <p>
               Enter your public delivery reference to check the latest
               recorded status of a blanket delivery.
             </p>
+
             <div className="tracking-example">
               <span>REFERENCE FORMAT</span>
               <code>DEL-2026-XXXXXXXX</code>
@@ -902,6 +1399,7 @@ function App() {
           <div className="tracking-panel">
             <div className="tracking-panel-heading">
               <span className="tracking-icon">◷</span>
+
               <div>
                 <h3>Track a delivery</h3>
                 <p>Look up a public delivery record.</p>
@@ -909,22 +1407,30 @@ function App() {
             </div>
 
             <form onSubmit={handleDeliverySearch}>
-              <label htmlFor="delivery-reference">Delivery reference</label>
+              <label htmlFor="delivery-reference">
+                Delivery reference
+              </label>
+
               <input
                 id="delivery-reference"
                 type="text"
                 placeholder="DEL-2026-XXXXXXXX"
                 value={reference}
-                onChange={(event) => setReference(event.target.value)}
+                onChange={(event) =>
+                  setReference(event.target.value)
+                }
                 maxLength={17}
                 required
               />
+
               <button
                 className="primary-button search-button"
                 type="submit"
                 disabled={deliveryLoading}
               >
-                {deliveryLoading ? "Searching..." : "Find delivery →"}
+                {deliveryLoading
+                  ? "Searching..."
+                  : "Find delivery →"}
               </button>
             </form>
 
@@ -942,18 +1448,27 @@ function App() {
                     {delivery.status || "Status unavailable"}
                   </span>
                 </div>
+
                 <p>
                   Reference:{" "}
                   <strong>
-                    {delivery.deliveryReference || reference.toUpperCase()}
+                    {delivery.deliveryReference ||
+                      reference.toUpperCase()}
                   </strong>
                 </p>
-                {delivery.shelterName && <p>Shelter: {delivery.shelterName}</p>}
+
+                {delivery.shelterName && (
+                  <p>Shelter: {delivery.shelterName}</p>
+                )}
+
                 {delivery.quantity != null && (
                   <p>Quantity: {delivery.quantity}</p>
                 )}
+
                 {delivery.deliveredAt && (
-                  <p>Delivered: {formatDate(delivery.deliveredAt)}</p>
+                  <p>
+                    Delivered: {formatDate(delivery.deliveredAt)}
+                  </p>
                 )}
               </div>
             )}
@@ -962,7 +1477,11 @@ function App() {
 
         <section className="closing-section">
           <div className="closing-symbol">✳</div>
-          <h2>Warmth travels further when we work together.</h2>
+
+          <h2>
+            Warmth travels further when we work together.
+          </h2>
+
           <p>
             Every donation, every verified request, and every completed
             delivery moves us closer to a warmer community.
@@ -977,7 +1496,9 @@ function App() {
             blanket<span className="brand-light">run</span>
           </span>
         </a>
+
         <p>From donated warmth to delivered warmth.</p>
+
         <span>Built for communities. Powered by AWS.</span>
       </footer>
     </div>
@@ -985,7 +1506,3 @@ function App() {
 }
 
 export default App;
-
-
-
-
