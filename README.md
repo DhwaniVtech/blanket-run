@@ -3,7 +3,7 @@
 
 **An AWS-powered winter-relief coordination platform connecting donors, shelters, and volunteers — with inventory integrity, accountable delivery workflows, and public transparency.**
 
-[🌐 Live website](https://main.d1zmzgnxh8byn1.amplifyapp.com) · [🎥 Demo video](https://youtu.be/dlZOuCfTg7M) · [💻 GitHub repository](https://github.com/Narayan-sudo/blanket-run)
+[🌐 Live website](https://main.d1zmzgnxh8byn1.amplifyapp.com) · [🎥 Demo video](https://youtu.be/lRw7775fDSs) · [💻 GitHub repository](https://github.com/Narayan-sudo/blanket-run)
 
 ---
 
